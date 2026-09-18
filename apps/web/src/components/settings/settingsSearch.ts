@@ -1152,6 +1152,13 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("ghq clone destination host owner repository root layout")],
   },
   {
+    id: "allow-ignored-files",
+    title: msg("UnIgnore patterns"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("gitignore ignored files glob include workspace search @ mention env")],
+  },
+  {
     id: "unpin-confirmation",
     title: msg("Unpin confirmation"),
     to: "/settings/general",

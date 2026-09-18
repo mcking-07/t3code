@@ -178,6 +178,11 @@ export class WorkspaceSearchIndex extends Context.Service<
       ProjectSearchContentsResult,
       WorkspaceSearchIndexScanTimedOut | WorkspaceSearchIndexSearchFailed
     >;
+    /** Searches the given files whether or not Git ignores them, so the index need not hold them. */
+    readonly searchFileContents: (
+      input: Omit<ProjectSearchContentsInput, "cwd">,
+      relativePaths: ReadonlyArray<string>,
+    ) => Effect.Effect<ProjectSearchContentsResult>;
     readonly refresh: (mode?: "passive") => Effect.Effect<void, WorkspaceSearchIndexRefreshFailed>;
   }
 >()("t3/workspace/WorkspaceSearchIndex") {}
@@ -2090,13 +2095,14 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
   const searchContentsWithGit = Effect.fn("WorkspaceSearchIndex.searchContentsWithGit")(function* (
     input: Omit<ProjectSearchContentsInput, "cwd">,
     prefilterWholeWord: boolean,
+    ownPasses?: GitGrepPasses,
   ): Effect.fn.Return<Option.Option<ProjectSearchContentsResult>> {
     // Git would search a filter word (`src/ foo`, `foo *.ts`) as text, so filtered queries wait for
     // fff. A lone word only filters in regex mode.
     const words = input.query.trim().split(/\s+/);
     if (words.length > 1 && words.some(isGrepFilterWord)) return Option.none();
     // Sized once per search: the regex runs below read the same files.
-    const passes = yield* sharedGitGrepPasses;
+    const passes = ownPasses ? Option.some(ownPasses) : yield* sharedGitGrepPasses;
     if (Option.isNone(passes)) return Option.none();
     // Git's -i follows the host locale. Use the ready index's explicit folds for accented literals.
     const foldedLiteral =
@@ -3080,7 +3086,26 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     };
   });
 
-  return WorkspaceSearchIndex.of({ list, refresh, search, searchContents });
+  const searchFileContents: WorkspaceSearchIndex["Service"]["searchFileContents"] = Effect.fn(
+    "WorkspaceSearchIndex.searchFileContents",
+  )(function* (input, relativePaths) {
+    const noMatches: ProjectSearchContentsResult = { matches: [], truncated: false };
+    const pathspecs = relativePaths
+      .filter((relativePath) => !isOversizedForGitGrep(path.join(cwd, relativePath)))
+      .map((relativePath) => `:(literal)${relativePath}`);
+    const query =
+      input.wholeWord && input.useRegex ? simplifyWholeWordRegex(input.query) : input.query;
+    // Without a pathspec, git grep would search the whole workspace.
+    if (pathspecs.length === 0 || query === "") return noMatches;
+    const result = yield* searchContentsWithGit(
+      { ...input, query: query ?? input.query },
+      splitWholeWordQuery(input) !== undefined,
+      { main: { extraArgs: ["--no-exclude-standard"], pathspecs } },
+    );
+    return Option.getOrElse(result, () => noMatches);
+  });
+
+  return WorkspaceSearchIndex.of({ list, refresh, search, searchContents, searchFileContents });
 });
 
 export const WORKSPACE_SEARCH_INDEX_VARIANTS = ["paths", "content"] as const;

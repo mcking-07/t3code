@@ -30,6 +30,7 @@ import { PATH_QUERY_PREFIX_PATTERN } from "@t3tools/shared/searchRanking";
 
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
+import * as UnignoredFiles from "./unignoredFiles.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
 import * as WorkspaceSearchIndex from "./WorkspaceSearchIndex.ts";
 
@@ -200,6 +201,7 @@ export const make = Effect.gen(function* () {
       });
   };
   const vcsProcess = yield* VcsProcess.VcsProcess;
+  const unignoredFiles = yield* UnignoredFiles.make;
 
   // Git uses `cwd/.git` once it holds HEAD, objects and refs. `worktree list` then lists cwd
   // itself plus registrations under `.git/worktrees`, so with neither that nor a `commondir`
@@ -307,6 +309,7 @@ export const make = Effect.gen(function* () {
       const normalizedCwd = yield* normalizeWorkspaceRoot(cwd).pipe(
         Effect.orElseSucceed(() => cwd),
       );
+      unignoredFiles.forget(normalizedCwd);
       for (const variant of WorkspaceSearchIndex.WORKSPACE_SEARCH_INDEX_VARIANTS) {
         const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, variant);
         if (!(yield* RcMap.has(workspaceSearchIndexes.rcMap, indexKey))) {
@@ -435,12 +438,14 @@ export const make = Effect.gen(function* () {
         input.query,
         result.entries,
       );
-      if (worktreeFiles.length === 0) return result;
+      if (worktreeFiles.length === 0) {
+        return yield* unignoredFiles.addToSearch(normalizedCwd, input, result);
+      }
       const entries = [...worktreeFiles, ...result.entries];
-      return {
+      return yield* unignoredFiles.addToSearch(normalizedCwd, input, {
         entries: entries.slice(0, input.limit),
         truncated: result.truncated || entries.length > input.limit,
-      };
+      });
     },
   );
 
@@ -547,7 +552,13 @@ export const make = Effect.gen(function* () {
     const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, "content");
     return yield* Effect.gen(function* () {
       const searchIndex = yield* WorkspaceSearchIndex.WorkspaceSearchIndex;
-      return yield* searchIndex.searchContents(input);
+      const result = yield* searchIndex.searchContents(input);
+      return yield* unignoredFiles.addToContents(
+        normalizedCwd,
+        input,
+        result,
+        searchIndex.searchFileContents,
+      );
     }).pipe(Effect.provide(workspaceSearchIndexes.get(indexKey)));
   });
 
