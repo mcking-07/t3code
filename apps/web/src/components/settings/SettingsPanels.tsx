@@ -75,6 +75,7 @@ import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeConte
 import { localSidebarRowLayoutSetAt } from "../../hooks/useDefaultTheme";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { ThreadTitleInstructionsSettings } from "./ThreadTitleInstructionsSettings";
+import { UnIgnoreFilesSettings } from "./UnIgnoreFilesSettings";
 import { SnoozePresetsRow, sameSnoozePresets } from "./SnoozePresetsSettings";
 import { useDesktopUpdateState, useRunningAppVersion } from "../../state/desktopUpdate";
 import { managedTelemetryOffMessage, usePrimaryManagedPolicy } from "../../state/managedPolicy";
@@ -2271,6 +2272,13 @@ export function ThreadsSettingsPanel() {
             />
           }
         />
+      </SettingsSection>
+
+      <SettingsSection
+        id="files"
+        title={gt({ context: "settings section about workspace files" })`Files`}
+      >
+        <UnIgnoreFilesSettings />
       </SettingsSection>
 
       <ProjectDefaultsSettings category="general" />
